@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ESP32 Smart Sensor Dashboard</title><script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<style>
+body{font:16px system-ui;margin:0;padding:24px;background:#f2f5fa;color:#182238}main{max-width:950px;margin:auto}
+header,.row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin:22px 0}
+.card,.panel{background:white;border:1px solid #e0e6ef;border-radius:15px;padding:18px;margin-bottom:14px}
+small,.muted{color:#65728a}.value{font-size:2rem;font-weight:750;margin-top:8px}
+input,button{font:inherit;padding:11px;border-radius:9px}input{border:1px solid #bbc6d6;width:min(100%,320px)}
+button{border:0;background:#283da7;color:white;font-weight:700}pre{background:#111b2c;color:#dce8ff;padding:14px;border-radius:9px;white-space:pre-wrap;overflow-wrap:anywhere}
+#status{padding:8px 13px;border-radius:99px;background:#fee2e2;color:#991b1b;font-weight:bold}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:8px;border-bottom:1px solid #e6eaf0}
+</style></head><body><main>
+<header><div><h1>ESP32 Smart Sensor</h1><div class="muted">Live MQTT IoT capstone dashboard</div></div><span id="status">Not connected</span></header>
+<section class="panel"><h3>Connect to device</h3><input id="device" value="YOUR_DEVICE_ID" aria-label="Device ID"> <button id="connect">Connect dashboard</button>
+<p class="muted">Enter the same device ID configured in firmware/secrets.h.</p></section>
+<section class="cards">
+<div class="card"><div class="muted">Analog reading</div><div class="value" id="raw">—</div><small>ADC counts</small></div>
+<div class="card"><div class="muted">Estimated voltage</div><div class="value" id="voltage">—</div></div>
+<div class="card"><div class="muted">Wi-Fi RSSI</div><div class="value" id="rssi">—</div></div>
+<div class="card"><div class="muted">Device status</div><div class="value" id="deviceStatus">—</div></div></section>
+<section class="panel"><h3>Latest payload</h3><pre id="payload">Waiting for telemetry...</pre><small id="received">No data received.</small></section>
+<section class="panel"><h3>Recent readings</h3><table><thead><tr><th>Time</th><th>Raw</th><th>Voltage</th><th>RSSI</th></tr></thead><tbody id="rows"></tbody></table></section>
+<p class="muted">Public demonstration broker only. Do not send confidential or safety-critical data.</p></main>
+<script>
+let client=null;const $=id=>document.getElementById(id);
+function status(s,ok=false){$('status').textContent=s;$('status').style.background=ok?'#dcfce7':'#fee2e2';$('status').style.color=ok?'#166534':'#991b1b'}
+$('connect').onclick=()=>{
+ const id=$('device').value.trim();if(!id||id==='YOUR_DEVICE_ID'){alert('Enter your configured device ID');return}
+ if(client)client.end(true);const base='upstartinterns/'+id;status('Connecting...');
+ client=mqtt.connect('wss://broker.emqx.io:8084/mqtt',{clientId:'web-'+Math.random().toString(16).slice(2),reconnectPeriod:3000,connectTimeout:10000});
+ client.on('connect',()=>{status('Connected',true);client.subscribe([base+'/telemetry',base+'/status'])});
+ client.on('reconnect',()=>status('Reconnecting'));client.on('offline',()=>status('Offline'));client.on('error',()=>status('Connection error'));
+ client.on('message',(topic,msg)=>{
+  const s=msg.toString();if(topic.endsWith('/status')){$('deviceStatus').textContent=s;return}
+  try{const d=JSON.parse(s);$('raw').textContent=d.raw??'—';$('voltage').textContent=d.voltage==null?'—':Number(d.voltage).toFixed(3)+' V';$('rssi').textContent=d.rssi??'—';$('payload').textContent=JSON.stringify(d,null,2);$('received').textContent='Received '+new Date().toLocaleString();
+  const tr=document.createElement('tr');[new Date().toLocaleTimeString(),d.raw,d.voltage,d.rssi].forEach(v=>{const td=document.createElement('td');td.textContent=v??'—';tr.appendChild(td)});$('rows').prepend(tr);while($('rows').children.length>12)$('rows').lastChild.remove()
+  }catch(e){$('payload').textContent=s}
+ });
+};
+</script></body></html>
